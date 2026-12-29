@@ -1,0 +1,30 @@
+name: Mirror installers
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      max-parallel: 1
+      matrix:
+        tag: [v2.5.58, v2.5.59]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SRC: Cle0726/super-pinkie
+      TAG: ${{ matrix.tag }}
+    steps:
+      - name: Copy the published files byte for byte
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" -R "$SRC" --json body,name,assets > src.json
+          mkdir files && gh release download "$TAG" -R "$SRC" -D files
+          jq -r .body src.json > notes.md
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$(jq -r .name src.json)" --notes-file notes.md --draft
+          gh release upload "$TAG" files/* -R "$GITHUB_REPOSITORY" --clobber
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets > dst.json
+          diff <(jq -r '.assets|sort_by(.name)[]|[.name,.size,.digest]|@tsv' src.json) <(jq -r '.assets|sort_by(.name)[]|[.name,.size,.digest]|@tsv' dst.json)
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false $([ "$TAG" = v2.5.59 ] && echo --latest || echo --latest=false)
